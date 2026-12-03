@@ -1,0 +1,44 @@
+name: Render Instagram Reels
+
+on:
+  repository_dispatch:
+    types: [render-reels]
+
+jobs:
+  build-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg & Font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Render Video Reels
+        env:
+          JOB_PAYLOAD: ${{ toJson(github.event.client_payload) }}
+        run: python3 render_reels.py
+
+      - name: Upload ke Supabase Storage & Lapor Balik ke n8n
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          N8N_CALLBACK_URL: ${{ secrets.N8N_CALLBACK_URL }}
+          JOB_ID: ${{ github.event.client_payload.job_id }}
+          CHAT_ID: ${{ github.event.client_payload.chat_id }}
+        run: |
+          VIDEO_FILE="work/${JOB_ID}.mp4"
+          PUBLIC_VIDEO_URL="${SUPABASE_URL}/storage/v1/object/public/reels-videos/${JOB_ID}.mp4"
+
+          # Upload MP4 ke Supabase Storage
+          curl -X POST "${SUPABASE_URL}/storage/v1/object/reels-videos/${JOB_ID}.mp4" \
+            -H "Authorization: Bearer ${SUPABASE_KEY}" \
+            -H "Content-Type: video/mp4" \
+            --data-binary @"${VIDEO_FILE}"
+
+          # Kirim link video jadi ke Webhook n8n
+          curl -X POST "${N8N_CALLBACK_URL}" \
+            -H "Content-Type: application/json" \
+            -d "{\"job_id\": \"${JOB_ID}\", \"chat_id\": \"${CHAT_ID}\", \"video_url\": \"${PUBLIC_VIDEO_URL}\"}"
